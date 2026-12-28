@@ -1,0 +1,155 @@
+name: Build LiteShelter APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract newest ZIP if uploaded as archive
+        run: |
+          ZIP_FILE=""
+          LATEST_TS=0
+          for f in *.zip; do
+            [ -f "$f" ] || continue
+            TS=$(git log -1 --format="%ct" -- "$f" 2>/dev/null || echo 0)
+            if [ "$TS" -ge "$LATEST_TS" ]; then
+              LATEST_TS="$TS"
+              ZIP_FILE="$f"
+            fi
+          done
+
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Extracting newest committed ZIP: $ZIP_FILE"
+            rm -rf extracted_proj app build.gradle.kts gradle.properties settings.gradle.kts
+            mkdir -p extracted_proj
+            unzip -qo "$ZIP_FILE" -d extracted_proj
+            if [ -f "extracted_proj/settings.gradle.kts" ]; then
+              cp -r extracted_proj/* .
+            else
+              SUBDIR=$(find extracted_proj -maxdepth 2 -name "settings.gradle.kts" -exec dirname {} \; | head -n 1)
+              if [ -n "$SUBDIR" ]; then
+                cp -r "$SUBDIR"/* .
+              fi
+            fi
+            rm -rf extracted_proj
+          else
+            echo "No ZIP archive found, using repository source files."
+          fi
+
+          echo "Kotlin files to build:"
+          find app/src/main/java -name "*.kt" | sort
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install Android SDK 34 (without deprecated tools package)
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Setup Gradle 8.5
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiteShelter
+
+Ini versi **`build-apk.yml`** yang sudah diperbaiki (memilih ZIP berdasarkan waktu commit Git terbaru, bukan `ls -t` yang di GitHub Actions sering salah ambil ZIP lama karena semua file punya jam checkout sama, plus menampilkan daftar file `.kt` yang ter-build):
+
+```yaml
+name: Build LiteShelter APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract newest ZIP if uploaded as archive
+        run: |
+          ZIP_FILE=""
+          LATEST_TS=0
+          for f in *.zip; do
+            [ -f "$f" ] || continue
+            TS=$(git log -1 --format="%ct" -- "$f" 2>/dev/null || echo 0)
+            if [ "$TS" -ge "$LATEST_TS" ]; then
+              LATEST_TS="$TS"
+              ZIP_FILE="$f"
+            fi
+          done
+
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Extracting newest committed ZIP: $ZIP_FILE"
+            rm -rf extracted_proj app build.gradle.kts gradle.properties settings.gradle.kts
+            mkdir -p extracted_proj
+            unzip -qo "$ZIP_FILE" -d extracted_proj
+            if [ -f "extracted_proj/settings.gradle.kts" ]; then
+              cp -r extracted_proj/* .
+            else
+              SUBDIR=$(find extracted_proj -maxdepth 2 -name "settings.gradle.kts" -exec dirname {} \; | head -n 1)
+              if [ -n "$SUBDIR" ]; then
+                cp -r "$SUBDIR"/* .
+              fi
+            fi
+            rm -rf extracted_proj
+          else
+            echo "No ZIP archive found, using repository source files."
+          fi
+
+          echo "Kotlin files to build:"
+          find app/src/main/java -name "*.kt" | sort
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install Android SDK 34
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Setup Gradle 8.5
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiteShelter-WorkProfile-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
